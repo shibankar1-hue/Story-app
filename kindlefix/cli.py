@@ -154,6 +154,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--lang", default="en", help="book language code (default en)")
     p.set_defaults(func=cmd_reflow)
 
+    p = sub.add_parser("app", help="open Kindle Studio, the drag-and-drop app, in your browser")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
+    p.set_defaults(func=lambda a: __import__("kindlefix.app", fromlist=["serve"]).serve(a.port, not a.no_browser))
+
     p = sub.add_parser("devices", help="list Kindle models")
     p.set_defaults(func=cmd_devices)
 

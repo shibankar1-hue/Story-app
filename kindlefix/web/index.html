@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle Studio</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #fbfbfd;
+    --text: #1d1d1f;
+    --text-2: #6e6e73;
+    --text-3: #86868b;
+    --line: rgba(0, 0, 0, .08);
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --accent-soft: rgba(0, 113, 227, .1);
+    --green: #1d9d4a;
+    --red: #e30000;
+    --shadow: 0 2px 6px rgba(0,0,0,.04), 0 12px 40px rgba(0,0,0,.06);
+    --radius: 22px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --surface: #1c1c1e;
+      --surface-2: #161617;
+      --text: #f5f5f7;
+      --text-2: #a1a1a6;
+      --text-3: #8e8e93;
+      --line: rgba(255, 255, 255, .1);
+      --accent: #2997ff;
+      --accent-hover: #47a6ff;
+      --accent-soft: rgba(41, 151, 255, .15);
+      --green: #30d158;
+      --red: #ff453a;
+      --shadow: 0 0 0 1px rgba(255,255,255,.06);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.47 var(--font); letter-spacing: -.022em; }
+  button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* ---------- nav ---------- */
+  nav {
+    position: sticky; top: 0; z-index: 20; height: 52px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 max(22px, calc((100vw - 1000px) / 2));
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+  .brand-mark { width: 22px; height: 28px; border-radius: 5px; border: 2px solid var(--text); position: relative; }
+  .brand-mark::after { content: ""; position: absolute; inset: 3px 3px 7px; border-radius: 1.5px; background: var(--text); opacity: .85; }
+  nav .links { display: flex; gap: 26px; font-size: 13px; color: var(--text-2); }
+  nav .links a { color: var(--text-2); }
+
+  /* ---------- hero ---------- */
+  .hero { text-align: center; padding: 72px 22px 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 17px; margin: 0 0 6px; }
+  h1 { font-size: clamp(40px, 7vw, 72px); line-height: 1.05; letter-spacing: -.035em; font-weight: 700; margin: 0; }
+  .gradient { background: linear-gradient(90deg, var(--text) 0%, var(--text-2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { color: var(--text-2); font-size: clamp(19px, 2.2vw, 24px); line-height: 1.35; max-width: 640px; margin: 18px auto 0; letter-spacing: -.01em; }
+
+  main { max-width: 1000px; margin: 0 auto; padding: 0 22px 80px; }
+
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 34px; margin-bottom: 22px; }
+  .step-title { display: flex; align-items: baseline; gap: 12px; margin: 0 0 20px; }
+  .step-title h2 { font-size: 24px; font-weight: 600; margin: 0; letter-spacing: -.02em; }
+  .step-title span { color: var(--text-3); font-size: 14px; font-weight: 500; }
+
+  /* ---------- drop zone ---------- */
+  .drop {
+    border: 2px dashed color-mix(in srgb, var(--text-3) 45%, transparent);
+    border-radius: 18px; padding: 54px 20px; text-align: center; cursor: pointer;
+    transition: border-color .2s, background .2s, transform .2s cubic-bezier(.2,.8,.2,1);
+    background: var(--surface-2);
+  }
+  .drop:hover { border-color: var(--accent); }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.01); }
+  .drop svg { width: 56px; height: 56px; color: var(--accent); }
+  .drop h3 { font-size: 21px; margin: 14px 0 4px; font-weight: 600; }
+  .drop p { margin: 0; color: var(--text-2); font-size: 15px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer;
+    background: var(--accent); color: #fff; border-radius: 980px; padding: 9px 20px; font-size: 15px; font-weight: 500;
+    transition: background .2s, transform .1s;
+  }
+  .pill:hover { background: var(--accent-hover); text-decoration: none; }
+  .pill:active { transform: scale(.97); }
+  .pill.secondary { background: var(--accent-soft); color: var(--accent); }
+  .pill.ghost { background: transparent; color: var(--accent); padding: 9px 12px; }
+  .drop .pill { margin-top: 20px; }
+
+  /* ---------- devices ---------- */
+  .devices { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 12px; }
+  .device {
+    border: 2px solid transparent; border-radius: 16px; background: var(--surface-2);
+    padding: 18px 10px 14px; text-align: center; cursor: pointer;
+    transition: border-color .2s, transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s;
+    outline: 1px solid var(--line); outline-offset: -1px;
+  }
+  .device:hover { transform: translateY(-2px); }
+  .device[aria-checked="true"] { border-color: var(--accent); outline-color: transparent; box-shadow: 0 0 0 4px var(--accent-soft); }
+  .device .frame {
+    margin: 0 auto 12px; border-radius: 7px; background: #2c2c2e; padding: 5px 4px 9px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08);
+  }
+  .device .screen { width: 100%; height: 100%; border-radius: 2px; background: linear-gradient(180deg, #ececec, #dcdcdc); position: relative; overflow: hidden; }
+  .device .screen::before {
+    content: ""; position: absolute; inset: 14% 14%; background:
+      repeating-linear-gradient(180deg, #8a8a8a 0 2px, transparent 2px 6px);
+    opacity: .55;
+  }
+  .device b { display: block; font-size: 14px; font-weight: 600; }
+  .device small { color: var(--text-3); font-size: 12px; }
+
+  /* ---------- controls ---------- */
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; padding-top: 0; }
+  .row .label b { display: block; font-weight: 500; font-size: 17px; }
+  .row .label small { color: var(--text-2); font-size: 14px; }
+  .segmented {
+    display: inline-flex; background: color-mix(in srgb, var(--text) 7%, transparent);
+    border-radius: 10px; padding: 2px; position: relative; flex-wrap: wrap;
+  }
+  .segmented button {
+    border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    font-size: 14px; font-weight: 500; color: var(--text); transition: background .2s, box-shadow .2s;
+    white-space: nowrap;
+  }
+  .segmented button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+  @media (prefers-color-scheme: dark) { .segmented button[aria-pressed="true"] { background: #636366; } }
+  .switch { position: relative; width: 51px; height: 31px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span {
+    position: absolute; inset: 0; border-radius: 31px; background: color-mix(in srgb, var(--text) 16%, transparent);
+    transition: background .25s; cursor: pointer;
+  }
+  .switch span::after {
+    content: ""; position: absolute; width: 27px; height: 27px; left: 2px; top: 2px; border-radius: 50%;
+    background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.16);
+    transition: transform .25s cubic-bezier(.2,.8,.2,1);
+  }
+  .switch input:checked + span { background: #34c759; }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .switch input:focus-visible + span { box-shadow: 0 0 0 4px var(--accent-soft); }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; margin-left: 8px; vertical-align: 2px; letter-spacing: 0; }
+  .hint { color: var(--text-2); font-size: 14px; margin: 12px 0 0; min-height: 21px; }
+
+  /* ---------- queue ---------- */
+  #queue:empty { display: none; }
+  .item { display: grid; grid-template-columns: 44px 1fr auto; gap: 16px; align-items: center; padding: 18px 0; border-top: 1px solid var(--line); animation: rise .45s cubic-bezier(.2,.8,.2,1); }
+  .item:first-child { border-top: 0; padding-top: 0; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .file-icon {
+    width: 44px; height: 54px; border-radius: 6px; background: var(--surface-2); outline: 1px solid var(--line);
+    display: grid; place-items: end center; padding-bottom: 7px; font-size: 10px; font-weight: 700; color: var(--text-2); letter-spacing: .02em;
+  }
+  .item .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .status { color: var(--text-2); font-size: 14px; }
+  .item .status.error { color: var(--red); }
+  .bar { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--text) 8%, transparent); margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .3s; }
+  .bar.indeterminate i { width: 35%; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 12px; color: var(--text-2); background: var(--surface-2); outline: 1px solid var(--line); border-radius: 980px; padding: 3px 10px; }
+  .chip.ok { color: var(--green); }
+  .actions { display: flex; gap: 6px; align-items: center; }
+
+  /* ---------- compare modal ---------- */
+  dialog {
+    border: 0; padding: 0; border-radius: 26px; background: var(--surface); color: var(--text);
+    box-shadow: 0 30px 80px rgba(0,0,0,.35); width: min(980px, 94vw); max-height: 94vh;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  dialog[open] { animation: pop .35s cubic-bezier(.2,.8,.2,1); }
+  @keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 20px 26px 0; }
+  .dlg-head h3 { margin: 0; font-size: 21px; font-weight: 600; }
+  .close { width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; background: color-mix(in srgb, var(--text) 8%, transparent); font-size: 16px; line-height: 1; }
+  .dlg-body { padding: 18px 26px 26px; display: grid; grid-template-columns: 1fr 260px; gap: 26px; align-items: center; }
+  @media (max-width: 760px) { .dlg-body { grid-template-columns: 1fr; } }
+  .kindle {
+    background: #1f1f21; border-radius: 26px; padding: 22px 20px 44px; margin: 0 auto;
+    width: 100%; max-width: min(520px, calc((94vh - 150px) * .75));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 20px 50px rgba(0,0,0,.25);
+  }
+  .compare { position: relative; aspect-ratio: 3 / 4; border-radius: 4px; overflow: hidden; background: #eaeaea; user-select: none; touch-action: none; cursor: ew-resize; }
+  .compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #ededed; pointer-events: none; }
+  .compare .after { clip-path: inset(0 0 0 var(--pos, 50%)); }
+  .compare .handle { position: absolute; top: 0; bottom: 0; left: var(--pos, 50%); width: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); transform: translateX(-1px); }
+  .compare .handle::after {
+    content: "‹ ›"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.92); color: #1d1d1f;
+    display: grid; place-items: center; font-size: 16px; font-weight: 600; letter-spacing: 2px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25); backdrop-filter: blur(10px);
+  }
+  .tag { position: absolute; top: 10px; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 980px; background: rgba(0,0,0,.6); color: #fff; letter-spacing: .02em; }
+  .tag.l { left: 10px; } .tag.r { right: 10px; }
+  .dlg-side h4 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+  .dlg-side p { margin: 0 0 18px; color: var(--text-2); font-size: 15px; }
+  .dlg-side .pill { width: 100%; justify-content: center; margin-bottom: 8px; }
+
+  /* ---------- features ---------- */
+  .section-title { text-align: center; font-size: clamp(32px, 5vw, 48px); font-weight: 700; letter-spacing: -.03em; margin: 80px 0 8px; }
+  .section-sub { text-align: center; color: var(--text-2); font-size: 19px; margin: 0 auto 36px; max-width: 600px; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+  .feature { background: var(--surface); border-radius: var(--radius); padding: 30px; box-shadow: var(--shadow); }
+  .feature .ico { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-bottom: 16px; }
+  .feature .ico svg { width: 22px; height: 22px; }
+  .feature h3 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
+  .feature p { margin: 0; color: var(--text-2); font-size: 15px; }
+  footer { text-align: center; color: var(--text-3); font-size: 12px; padding: 30px 22px 50px; border-top: 1px solid var(--line); }
+  footer .lock { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--text-2); margin-bottom: 6px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border-radius: 14px; padding: 12px 18px; font-size: 15px; box-shadow: 0 10px 30px rgba(0,0,0,.2); transition: all .35s cubic-bezier(.2,.8,.2,1); z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand"><div class="brand-mark" aria-hidden="true"></div>Kindle Studio</div>
+  <div class="links"><a href="#convert">Convert</a><a href="#features">Features</a><a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">Send to Kindle ↗</a></div>
+</nav>
+
+<header class="hero">
+  <p class="eyebrow">Made for e-ink.</p>
+  <h1>Every page.<br><span class="gradient">Crystal clear.</span></h1>
+  <p class="lede">Drop in any EPUB or PDF. Kindle Studio sharpens faint text, rebuilds cramped layouts and fits every page perfectly to your screen.</p>
+</header>
+
+<main id="convert">
+  <section class="card">
+    <div class="step-title"><h2>Add your books</h2><span>EPUB · PDF</span></div>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose EPUB or PDF files">
+      <svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="12" y="6" width="32" height="44" rx="5"/><path d="M28 18v16M21 27l7 7 7-7"/><path d="M20 42h16"/>
+      </svg>
+      <h3>Drop books here</h3>
+      <p>Several at once is fine. Everything stays on this computer.</p>
+      <button class="pill" type="button" id="pick">Choose Files</button>
+      <input type="file" id="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden>
+    </div>
+    <div id="queue" style="margin-top:26px"></div>
+  </section>
+
+  <section class="card">
+    <div class="step-title"><h2>Your Kindle</h2><span>Pages are sized to fit its screen exactly</span></div>
+    <div class="devices" id="devices" role="radiogroup" aria-label="Kindle model"></div>
+  </section>
+
+  <section class="card">
+    <div class="step-title"><h2>Reading style</h2></div>
+    <div class="row">
+      <div class="label"><b>Layout</b><small id="layout-hint">Kindle Studio inspects each book and chooses for you.</small></div>
+      <div class="segmented" data-name="action">
+        <button data-value="auto" aria-pressed="true">Smart</button>
+        <button data-value="reflow">Reflow</button>
+        <button data-value="pdf">Fit Width</button>
+        <button data-value="fit">Whole Page</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="label"><b>Contrast</b><small>Darkens grey and thin text for the e-ink panel.</small></div>
+      <div class="segmented" data-name="contrast">
+        <button data-value="soft">Soft</button>
+        <button data-value="normal" aria-pressed="true">Balanced</button>
+        <button data-value="strong">Strong</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="label"><b>Bolder text</b><small>Thickens very thin fonts in PDFs and scans.</small></div>
+      <label class="switch"><input type="checkbox" id="bold"><span></span></label>
+    </div>
+    <div class="row">
+      <div class="label"><b>Landscape</b><small>Hold your Kindle sideways for even larger PDF text.</small></div>
+      <label class="switch"><input type="checkbox" id="landscape"><span></span></label>
+    </div>
+    <div class="row">
+      <div class="label"><b>Split two-column pages</b><small>Reads research papers left column, then right.</small></div>
+      <label class="switch"><input type="checkbox" id="columns" checked><span></span></label>
+    </div>
+  </section>
+
+  <h2 class="section-title" id="features">Designed for e-ink.</h2>
+  <p class="section-sub">Everything a pro reader does to make a page beautiful, done once, before the book reaches your Kindle.</p>
+  <div class="features">
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></div>
+      <h3>True black text</h3><p>Colored, grey and see-through text becomes crisp black. Dark boxes that hid words are removed.</p></div>
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg></div>
+      <h3>Columns, untangled</h3><p>Two-column papers are split and put in reading order, then enlarged to fill your screen.</p></div>
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h13"/></svg></div>
+      <h3>PDFs that reflow</h3><p>Text PDFs become real books. Change the font and size, with no running headers and no broken words.</p></div>
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9V5a2 2 0 0 1 2-2h4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/></svg></div>
+      <h3>Smart crop</h3><p>Wasted margins are trimmed away, and pages are cut between lines, never through them.</p></div>
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/></svg></div>
+      <h3>Images tuned for 16 greys</h3><p>Photos and diagrams get e-ink contrast. Transparent images stop turning into black boxes.</p></div>
+    <div class="feature"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3>Private by design</h3><p>Books are processed on this computer. No account, no upload, no tracking.</p></div>
+  </div>
+</main>
+
+<footer>
+  <div class="lock">🔒 Runs entirely on your computer</div>
+  <div>Kindle Studio is not affiliated with Amazon. Kindle is a trademark of Amazon.com, Inc.</div>
+</footer>
+
+<dialog id="dlg">
+  <div class="dlg-head"><h3 id="dlg-title">Preview</h3><button class="close" id="dlg-close" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <div class="kindle"><div class="compare" id="compare">
+      <img id="img-before" alt="Before">
+      <img id="img-after" class="after" alt="After">
+      <div class="handle"></div>
+      <span class="tag l">Before</span><span class="tag r">After</span>
+    </div></div>
+    <div class="dlg-side">
+      <h4>Drag to compare</h4>
+      <p>Left is the original as your Kindle would show it. Right is the Kindle Studio version.</p>
+      <div class="chips" id="dlg-chips" style="margin:0 0 20px"></div>
+      <a class="pill" id="dlg-download">Download</a>
+      <a class="pill secondary" href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">Open Send to Kindle ↗</a>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const state = { device: null, action: "auto", contrast: "normal" };
+const jobs = {};
+const ACTION_NAMES = { epub: "Contrast-enhanced EPUB", reflow: "Reflowed into an EPUB", pdf: "Fit to width", fit: "Whole page" };
+const LAYOUT_HINTS = {
+  auto: "Kindle Studio inspects each book and chooses for you.",
+  reflow: "Turns text PDFs into true books with adjustable fonts.",
+  pdf: "Crops margins and enlarges text to the full screen width.",
+  fit: "One page per screen, for comics, slides and magazines.",
+};
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB"; }
+
+// ---------- devices
+fetch("/api/devices").then(r => r.json()).then(({ default: def, devices }) => {
+  const saved = localStorage.getItem("ks-device");
+  state.device = devices.some(d => d.id === saved) ? saved : def;
+  const box = $("#devices");
+  for (const d of devices) {
+    const [w, h] = d.size;
+    const fh = 40 + d.inches * 5;
+    const el = document.createElement("div");
+    el.className = "device"; el.setAttribute("role", "radio"); el.tabIndex = 0; el.dataset.id = d.id;
+    el.innerHTML = `<div class="frame" style="width:${Math.round(fh * w / h + 8)}px;height:${Math.round(fh)}px"><div class="screen"></div></div>
+      <b>${esc(d.label)}</b><small>${esc(d.sub)}</small>`;
+    el.title = d.name;
+    const select = () => {
+      state.device = d.id; localStorage.setItem("ks-device", d.id);
+      box.querySelectorAll(".device").forEach(x => x.setAttribute("aria-checked", x === el));
+    };
+    el.onclick = select; el.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); select(); } };
+    el.setAttribute("aria-checked", d.id === state.device);
+    box.appendChild(el);
+  }
+});
+
+// ---------- segmented controls
+document.querySelectorAll(".segmented").forEach(seg => {
+  seg.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    state[seg.dataset.name] = b.dataset.value;
+    if (seg.dataset.name === "action") $("#layout-hint").textContent = LAYOUT_HINTS[b.dataset.value];
+  });
+});
+
+// ---------- files
+const drop = $("#drop"), input = $("#file");
+$("#pick").onclick = e => { e.stopPropagation(); input.click(); };
+drop.onclick = () => input.click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
+input.onchange = () => { [...input.files].forEach(convert); input.value = ""; };
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => [...e.dataTransfer.files].forEach(convert));
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+
+async function convert(file) {
+  const ext = file.name.split(".").pop().toLowerCase();
+  if (!["epub", "pdf"].includes(ext)) { toast(`“${file.name}” isn’t an EPUB or PDF.`); return; }
+  let action = state.action;
+  if (ext === "epub") action = "auto";  // EPUBs always get the contrast treatment
+  const row = document.createElement("div");
+  row.className = "item";
+  row.innerHTML = `<div class="file-icon">${ext.toUpperCase()}</div>
+    <div style="min-width:0"><div class="name">${esc(file.name)}</div>
+      <div class="status">Uploading…</div><div class="bar indeterminate"><i></i></div><div class="chips"></div></div>
+    <div class="actions"></div>`;
+  $("#queue").prepend(row);
+  const params = new URLSearchParams({
+    name: file.name, device: state.device, action, contrast: state.contrast,
+    bold: $("#bold").checked ? "1" : "0", landscape: $("#landscape").checked ? "1" : "0",
+    columns: $("#columns").checked ? "auto" : "1",
+  });
+  try {
+    const r = await fetch("/api/convert?" + params, { method: "POST", body: file });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Upload failed");
+    poll(j.id, row);
+  } catch (err) { fail(row, err.message); }
+}
+
+function fail(row, msg) {
+  $(".status", row).textContent = msg; $(".status", row).classList.add("error");
+  $(".bar", row).remove();
+}
+
+async function poll(id, row) {
+  const j = await (await fetch("/api/jobs/" + id)).json();
+  jobs[id] = j;
+  const bar = $(".bar", row);
+  if (j.state === "error") return fail(row, j.status);
+  if (j.state !== "done") {
+    $(".status", row).textContent = j.status;
+    if (j.progress > 0) { bar.classList.remove("indeterminate"); $("i", bar).style.width = (j.progress * 100) + "%"; }
+    return setTimeout(() => poll(id, row), 350);
+  }
+  bar.remove();
+  $(".status", row).innerHTML = `<span style="color:var(--green)">●</span> ${esc(ACTION_NAMES[j.action] || "Done")} · ${fmtSize(j.size)}`;
+  $(".chips", row).innerHTML = (j.summary || []).map(s => `<span class="chip">${esc(s)}</span>`).join("");
+  const actions = $(".actions", row);
+  if (j.preview && j.preview.before) {
+    const b = document.createElement("button"); b.className = "pill ghost"; b.textContent = "Preview";
+    b.onclick = () => openPreview(id); actions.appendChild(b);
+  }
+  const a = document.createElement("a"); a.className = "pill"; a.textContent = "Download"; a.href = "/download/" + id;
+  actions.appendChild(a);
+  toast(`“${j.output_name}” is ready`);
+}
+
+// ---------- compare
+const cmp = $("#compare");
+function setPos(clientX) {
+  const r = cmp.getBoundingClientRect();
+  const p = Math.min(100, Math.max(0, (clientX - r.left) / r.width * 100));
+  cmp.style.setProperty("--pos", p + "%");
+}
+cmp.addEventListener("pointerdown", e => { cmp.setPointerCapture(e.pointerId); setPos(e.clientX); });
+cmp.addEventListener("pointermove", e => { if (cmp.hasPointerCapture(e.pointerId)) setPos(e.clientX); });
+function openPreview(id) {
+  const j = jobs[id];
+  $("#img-before").src = j.preview.before; $("#img-after").src = j.preview.after;
+  $("#dlg-title").textContent = j.name;
+  $("#dlg-chips").innerHTML = (j.summary || []).map(s => `<span class="chip">${esc(s)}</span>`).join("");
+  $("#dlg-download").href = "/download/" + id;
+  $("#dlg").showModal();
+  // A short sweep shows the slider can be dragged.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { cmp.style.setProperty("--pos", "50%"); return; }
+  const t0 = performance.now();
+  const ease = t => 1 - Math.pow(1 - t, 3);
+  (function step(now) {
+    const t = Math.min(1, (now - t0) / 1100);
+    cmp.style.setProperty("--pos", (92 - 42 * ease(t)) + "%");
+    if (t < 1) requestAnimationFrame(step);
+  })(t0);
+}
+cmp.tabIndex = 0;
+cmp.setAttribute("role", "slider"); cmp.setAttribute("aria-label", "Before and after comparison");
+cmp.addEventListener("keydown", e => {
+  const cur = parseFloat(getComputedStyle(cmp).getPropertyValue("--pos")) || 50;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    cmp.style.setProperty("--pos", Math.min(100, Math.max(0, cur + (e.key === "ArrowLeft" ? -5 : 5))) + "%");
+  }
+});
+$("#dlg-close").onclick = () => $("#dlg").close();
+$("#dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("#dlg").close(); });
+</script>
+</body>
+</html>

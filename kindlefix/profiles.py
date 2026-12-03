@@ -13,6 +13,17 @@ DEVICES = {
 
 DEFAULT_DEVICE = "paperwhite"
 
+# Short names for the app's device picker: (name, subtitle, screen inches)
+LABELS = {
+    "basic": ("Kindle", "2022 & later", 6.0),
+    "basic-old": ("Kindle", "2019 & earlier", 6.0),
+    "paperwhite": ("Paperwhite", "2024", 7.0),
+    "paperwhite-11": ("Paperwhite", "2021", 6.8),
+    "paperwhite-old": ("Paperwhite", "2015\u20132018", 6.0),
+    "oasis": ("Oasis", "7-inch", 7.0),
+    "scribe": ("Scribe", "10.2-inch", 10.2),
+}
+
 
 def screen_size(device: str, landscape: bool = False) -> tuple[int, int]:
     try:

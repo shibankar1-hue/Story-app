@@ -166,3 +166,40 @@ class TestCli(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestApp(Base):
+    def test_convert_over_http(self):
+        import json
+        import threading
+        import time
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        from kindlefix import app
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            self.assertIn(b"Kindle Studio", urllib.request.urlopen(base + "/").read())
+            samples.colorful_epub(self.path("a.epub"))
+            with open(self.path("a.epub"), "rb") as f:
+                req = urllib.request.Request(base + "/api/convert?name=a.epub&device=basic", data=f.read(), method="POST")
+            job = json.loads(urllib.request.urlopen(req).read())["id"]
+            for _ in range(100):
+                st = json.loads(urllib.request.urlopen(f"{base}/api/jobs/{job}").read())
+                if st["state"] != "working":
+                    break
+                time.sleep(0.1)
+            self.assertEqual(st["state"], "done", st["status"])
+            self.assertEqual(st["action"], "epub")
+            self.assertTrue(st["preview"]["after"].startswith("data:image/png"))
+            data = urllib.request.urlopen(f"{base}/download/{job}").read()
+            self.assertTrue(data.startswith(b"PK"))
+            # other websites must not be able to drive the local app
+            bad = urllib.request.Request(base + "/api/convert?name=a.epub", data=b"x", method="POST", headers={"Origin": "http://evil.example"})
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(bad)
+        finally:
+            srv.shutdown()
