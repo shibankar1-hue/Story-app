@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kindlefix"
+version = "1.0.0"
+description = "Make EPUB and PDF books clear and readable on black-and-white Kindle e-readers"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pymupdf>=1.23", "Pillow>=9.0"]
+
+[project.scripts]
+kindlefix = "kindlefix.cli:main"
+
+[tool.setuptools]
+packages = ["kindlefix"]
