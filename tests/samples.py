@@ -52,7 +52,9 @@ def novel_pdf(path: str, chapters: int = 3) -> None:
             body = (LOREM * 6).replace("another page", "an-\nother page") if part else LOREM * 6
             # end the first page mid-sentence so the paragraph continues on the next page
             body = body.strip() + (" and so the story goes on" if part == 0 else "")
-            page.insert_textbox((50, y, 382, 600), body, fontsize=11)
+            page.insert_textbox((50, y, 382, 540), body, fontsize=11)
+            if c == 1 and part == 1:
+                page.insert_text((50, 575), "1 A footnote about the lazy dog.", fontsize=8)
     doc.set_toc(toc)
     doc.set_metadata({"title": "The Sample Novel", "author": "A. Writer"})
     doc.save(path)

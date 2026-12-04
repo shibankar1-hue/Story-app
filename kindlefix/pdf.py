@@ -42,6 +42,7 @@ class PdfOptions:
     threshold: int = 210  # what counts as "ink" when finding margins/gaps
     first_page: int = 1
     last_page: int | None = None
+    running: frozenset = frozenset()  # normalized running-header texts (filled in by convert_pdf)
 
 
 @dataclass
@@ -151,6 +152,31 @@ def _band_crosses(band: Image.Image, g0: int, g1: int) -> bool:
     return True
 
 
+def _strip_running_heads(page: pymupdf.Page, mask: Image.Image, running: frozenset) -> None:
+    """Blank out running headers, footers and page numbers so they don't appear mid-page."""
+    from .reflow import _PAGE_NO, _body_size, _norm
+
+    bands = _bands(mask)
+    if not bands:
+        return
+    H = mask.height
+    body = _body_size(page.get_text("dict")["blocks"]) or 10
+    for y0, y1 in {*bands[:2], *bands[-2:]}:
+        if not (y1 < H * 0.1 or y0 > H * 0.9):
+            continue
+        clip = pymupdf.Rect(0, y0 / DETECT_ZOOM - 1, page.rect.width, y1 / DETECT_ZOOM + 1)
+        lines = []
+        for b in page.get_text("dict", clip=clip)["blocks"]:
+            for l in b.get("lines", []):
+                t = "".join(sp["text"] for sp in l["spans"]).strip()
+                if t:
+                    lines.append((t, max(sp["size"] for sp in l["spans"])))
+        if lines and all(
+            _PAGE_NO.match(t) or (_norm(t) in running and size < body * 1.15) for t, size in lines
+        ):
+            mask.paste(0, (0, y0, mask.width, y1))
+
+
 def analyze_page(page: pymupdf.Page, opts: PdfOptions) -> tuple[list[Box], bool]:
     """Return content regions (in reading order) and whether the page is two-column."""
     if not opts.crop:
@@ -159,6 +185,7 @@ def analyze_page(page: pymupdf.Page, opts: PdfOptions) -> tuple[list[Box], bool]
 
     img = _render_gray(page, DETECT_ZOOM)
     mask = imaging.ink_mask(img, opts.threshold).filter(ImageFilter.MedianFilter(3))
+    _strip_running_heads(page, mask, opts.running)
     bbox = mask.getbbox()
     if not bbox:
         return [], False
@@ -288,6 +315,11 @@ def convert_pdf(src: str, dst: str, opts: PdfOptions, progress=None) -> PdfRepor
     if doc.needs_pass:
         raise SystemExit(f"{src} is password protected; remove the password first.")
     report = PdfReport()
+    if not opts.running:
+        from .reflow import _repeated_lines
+
+        pages = [p.get_text("dict")["blocks"] for p in doc]
+        opts.running = frozenset(_repeated_lines(pages, [p.rect.height for p in doc]))
     first = max(1, opts.first_page) - 1
     last = min(doc.page_count, opts.last_page or doc.page_count)
     flow = _Flow(W, H, opts.threshold)
@@ -326,10 +358,13 @@ def convert_pdf(src: str, dst: str, opts: PdfOptions, progress=None) -> PdfRepor
 
     out = pymupdf.open()
     pt = 72 / 300  # pretend 300 dpi; the Kindle scales to fit anyway
+    palette = Image.new("P", (1, 1))
+    palette.putpalette([v for i in range(16) for v in (i * 17,) * 3])
     for img in pages:
-        img = imaging.quantize16(img)
+        # 16 greys, stored as 4-bit PNG: what the panel shows, at half the size.
+        img = img.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
         buf = io.BytesIO()
-        img.save(buf, "PNG", optimize=True)
+        img.save(buf, "PNG", optimize=True, bits=4)
         p = out.new_page(width=W * pt, height=H * pt)
         p.insert_image(p.rect, stream=buf.getvalue())
 

@@ -7,6 +7,7 @@ use `kindlefix pdf` for those instead.
 
 The conversion:
 * drops running headers, footers and page numbers (lines repeated on many pages)
+* moves footnotes out of the text to a Notes section at the end of each chapter
 * joins lines into paragraphs, and paragraphs split across pages
 * repairs words hyphenated at line ends
 * turns larger/bold lines into headings and builds chapters from the PDF outline
@@ -30,20 +31,27 @@ from PIL import Image
 from . import imaging
 
 _DIGITS = re.compile(r"\d+")
-_SENTENCE_END = tuple('.!?:;"”’)]')
+_PAGE_NO = re.compile(r"^[\divxlcdm.\s]{1,10}$", re.I)
+# A paragraph ending with one of these is finished; anything else may continue
+# on the next page (a colon or semicolon does not end a paragraph).
+_SENTENCE_END = tuple('.!?"”’')
 
 
 @dataclass
 class Para:
     text: str
-    kind: str = "p"  # p | h2 | h3 | img
+    kind: str = "p"  # p | h2 | h3 | img | note
     data: bytes | None = None
+    top: bool = False  # first text on its page (chapter openings)
 
 
 @dataclass
 class Chapter:
     title: str
     paras: list[Para] = field(default_factory=list)
+
+    def text_len(self) -> int:
+        return sum(len(p.text) for p in self.paras if p.kind == "p")
 
 
 @dataclass
@@ -52,6 +60,7 @@ class ReflowReport:
     chapters: int = 0
     paragraphs: int = 0
     images: int = 0
+    notes: int = 0
     dropped_lines: int = 0
     text_chars: int = 0
 
@@ -73,7 +82,8 @@ def _line_bold(line: dict) -> bool:
 
 
 def _norm(text: str) -> str:
-    return _DIGITS.sub("#", text.strip().lower())
+    """Letters only, so OCR variants of a running header ("4 O BJECT", "OBJ ECT 5") match."""
+    return re.sub(r"[^a-z]", "", text.lower())
 
 
 def _join(a: str, b: str) -> str:
@@ -86,14 +96,23 @@ def _join(a: str, b: str) -> str:
     return a + " " + b
 
 
-def _repeated_lines(doc: pymupdf.Document) -> set[str]:
-    """Header/footer lines: text in the top or bottom 8% that repeats across pages."""
+def _body_size(blocks: list[dict]) -> float | None:
+    """Most common font size by amount of text."""
+    sizes: Counter[float] = Counter()
+    for b in blocks:
+        if b["type"] == 0:
+            for line in b["lines"]:
+                for s in line["spans"]:
+                    sizes[round(s["size"] * 2) / 2] += len(s["text"].strip())
+    return sizes.most_common(1)[0][0] if sizes else None
+
+
+def _repeated_lines(pages: list[list[dict]], heights: list[float]) -> set[str]:
+    """Header/footer lines: text in the top or bottom 8% that repeats on several pages."""
     counts: Counter[str] = Counter()
-    n = doc.page_count
-    for page in doc:
-        h = page.rect.height
+    for blocks, h in zip(pages, heights):
         seen = set()
-        for b in page.get_text("dict")["blocks"]:
+        for b in blocks:
             if b["type"] != 0:
                 continue
             for line in b["lines"]:
@@ -101,10 +120,8 @@ def _repeated_lines(doc: pymupdf.Document) -> set[str]:
                 if y1 < h * 0.08 or y0 > h * 0.92:
                     seen.add(_norm(_line_text(line)))
         counts.update(seen)
-    limit = max(3, n * 0.25)
-    repeated = {t for t, c in counts.items() if c >= limit}
-    repeated.add("#")  # bare page numbers
-    return repeated
+    limit = max(3, len(pages) * 0.02)
+    return {t for t, c in counts.items() if c >= limit and t}
 
 
 def _image_bytes(block: dict, max_size: tuple[int, int]) -> bytes | None:
@@ -121,88 +138,218 @@ def _image_bytes(block: dict, max_size: tuple[int, int]) -> bytes | None:
     return buf.getvalue()
 
 
-def extract(doc: pymupdf.Document, max_img: tuple[int, int], report: ReflowReport) -> list[tuple[int, Para]]:
-    """All paragraphs with the (1-based) page they start on."""
-    repeated = _repeated_lines(doc)
+@dataclass
+class _Line:
+    text: str
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    size: float
+    bold: bool = False
+    italic: bool = False
+    image: bytes | None = None
 
-    # Body text size = the most common size by amount of text.
-    size_chars: Counter[float] = Counter()
-    for page in doc:
-        for b in page.get_text("dict")["blocks"]:
-            if b["type"] == 0:
-                for line in b["lines"]:
-                    for s in line["spans"]:
-                        size_chars[round(s["size"], 1)] += len(s["text"].strip())
-    body = size_chars.most_common(1)[0][0] if size_chars else 11.0
+
+_MARKER = re.compile(r"^(\d{1,3}|[z*†‡])(\s|$)")
+
+
+def _page_lines(blocks: list[dict]) -> list[_Line]:
+    """Visual lines of a page, top to bottom; pieces on the same baseline are joined."""
+    raw: list[_Line] = []
+    for b in blocks:
+        if b["type"] != 0:
+            continue
+        for line in b["lines"]:
+            spans = [sp for sp in line["spans"] if sp["text"].strip()]
+            if not spans:
+                continue
+            x0, y0, x1, y1 = line["bbox"]
+            raw.append(_Line(
+                _line_text(line), x0, y0, x1, y1, _line_size(line),
+                bold=all(sp["flags"] & 16 or "bold" in sp["font"].lower() for sp in spans),
+                italic=all(sp["flags"] & 2 or "italic" in sp["font"].lower() for sp in spans),
+            ))
+    raw.sort(key=lambda l: (round(l.y0 / 3), l.x0))
+    lines: list[_Line] = []
+    for l in raw:
+        prev = lines[-1] if lines else None
+        if prev and abs(l.y0 - prev.y0) < 3 and l.x0 >= prev.x0:
+            lines[-1] = _Line(
+                prev.text + " " + l.text, prev.x0, min(prev.y0, l.y0), max(prev.x1, l.x1), max(prev.y1, l.y1),
+                max((prev, l), key=lambda z: len(z.text)).size, prev.bold and l.bold, prev.italic and l.italic,
+            )
+        else:
+            lines.append(l)
+    return lines
+
+
+def _pct(values: list[float], q: float) -> float:
+    v = sorted(values)
+    return v[min(len(v) - 1, int(len(v) * q))]
+
+
+def extract(doc: pymupdf.Document, max_img: tuple[int, int], report: ReflowReport) -> list[tuple[int, Para]]:
+    """All paragraphs, headings, pictures and footnotes with the (1-based) page they start on.
+
+    Works from page geometry (line spacing, indents, position) rather than
+    font size alone, because scanned-and-OCRed books report noisy sizes.
+    """
+    pages = [page.get_text("dict", sort=True)["blocks"] for page in doc]
+    heights = [page.rect.height for page in doc]
+    repeated = _repeated_lines(pages, heights)
+    doc_body = _body_size([b for blocks in pages for b in blocks]) or 11.0
 
     out: list[tuple[int, Para]] = []
-    for pno, page in enumerate(doc, start=1):
+    for pno, (blocks, h) in enumerate(zip(pages, heights), start=1):
         report.pages += 1
-        h = page.rect.height
-        blocks = page.get_text("dict", sort=True)["blocks"]
+        body = _body_size(blocks) or doc_body
+
+        lines = []
+        for l in _page_lines(blocks):
+            edge = l.y1 < h * 0.08 or l.y0 > h * 0.92
+            small = l.size < body * 1.15
+            if edge and (
+                _PAGE_NO.match(l.text)
+                or (_norm(l.text) in repeated and small)
+                or (l.y1 < h * 0.08 and l.size < body * 0.85 and len(l.text) < 80)
+            ):
+                report.dropped_lines += 1  # running header, footer or page number
+                continue
+            if l.size < body * 0.65 and len(l.text) <= 4:
+                report.dropped_lines += 1  # stray footnote marker
+                continue
+            lines.append(l)
         for b in blocks:
             if b["type"] == 1:
                 data = _image_bytes(b, max_img)
                 if data:
-                    out.append((pno, Para("", "img", data)))
+                    x0, y0, x1, y1 = b["bbox"]
+                    lines.append(_Line("", x0, y0, x1, y1, body, image=data))
                     report.images += 1
-                continue
-            text, kind, prev_bottom, line_h = "", "p", None, None
-            for line in b["lines"]:
-                t = _line_text(line)
-                if not t:
-                    continue
-                y0, y1 = line["bbox"][1], line["bbox"][3]
-                edge = y1 < h * 0.08 or y0 > h * 0.92
-                if edge and _norm(t) in repeated:
-                    report.dropped_lines += 1
-                    continue
-                size = _line_size(line)
-                lkind = "p"
-                if size >= body * 1.45:
-                    lkind = "h2"
-                elif size >= body * 1.15 or (_line_bold(line) and len(t) < 80 and size >= body * 0.95):
-                    lkind = "h3"
-                # Big vertical jump inside one block = new paragraph.
-                new_para = (
-                    lkind != kind
-                    or (prev_bottom is not None and line_h and y0 - prev_bottom > line_h * 0.8)
-                )
-                if text and new_para:
-                    out.append((pno, Para(text, kind)))
-                    text = ""
-                kind = lkind
-                text = _join(text, t)
-                line_h = (y1 - y0) or line_h
-                prev_bottom = y1
-            if text:
-                out.append((pno, Para(text, kind)))
+        lines.sort(key=lambda l: l.y0)
+        text_lines = [l for l in lines if l.image is None]
+        if not text_lines:
+            out += [(pno, Para("", "img", l.image)) for l in lines]
+            continue
 
-    # Re-join paragraphs that were split by a page or column break.
+        gaps = [b.y0 - a.y0 for a, b in zip(text_lines, text_lines[1:]) if b.y0 - a.y0 > body * 0.5]
+        spacing = _pct(gaps, 0.5) if gaps else body * 1.4
+        left = _pct([l.x0 for l in text_lines], 0.1)
+        right = _pct([l.x1 for l in text_lines], 0.9)
+        width = max(1.0, right - left)
+
+        # Footnotes: after a wider gap in the lower part of the page, starting
+        # with a note number or set in smaller type.
+        note_start = len(lines)
+        for i in range(1, len(lines)):
+            l, prev = lines[i], lines[i - 1]
+            if l.image is None and l.y0 > h * 0.55 and l.y0 - prev.y0 >= spacing * 1.4 and (
+                _MARKER.match(l.text) or l.size <= body * 0.85
+            ):
+                note_start = i
+                break
+        for l in lines[note_start:]:
+            if l.image is not None:
+                out.append((pno, Para("", "img", l.image)))
+            elif _MARKER.match(l.text) or not out or out[-1][1].kind != "note" or out[-1][0] != pno:
+                out.append((pno, Para(l.text, "note")))
+                report.notes += 1
+            else:
+                out[-1] = (pno, Para(_join(out[-1][1].text, l.text), "note"))
+
+        # Body: group lines into paragraphs.
+        paras: list[list[_Line]] = []
+        prev = None
+        for l in lines[:note_start]:
+            if l.image is not None:
+                paras.append([l])
+                prev = None
+                continue
+            new = (
+                prev is None
+                or paras[-1][0].image is not None
+                or l.y0 - prev.y0 > spacing * 1.6
+                or (body * 0.6 < l.x0 - left < width * 0.25 and abs(l.x0 - prev.x0) > body * 0.6)
+                or (prev.text.rstrip().endswith(_SENTENCE_END) and prev.x1 < right - width * 0.12)
+            )
+            if new:
+                paras.append([l])
+            else:
+                paras[-1].append(l)
+            prev = l
+
+        for idx, group in enumerate(paras):
+            if group[0].image is not None:
+                out.append((pno, Para("", "img", group[0].image)))
+                continue
+            text = ""
+            for l in group:
+                text = _join(text, l.text)
+            first = group[0]
+            gap_before = first.y0 - paras[idx - 1][-1].y0 if idx else 999
+            nxt = paras[idx + 1][0] if idx + 1 < len(paras) else None
+            gap_after = nxt.y0 - group[-1].y0 if nxt is not None else 999
+            size = max(l.size for l in group)
+            isolated = gap_before >= spacing * 1.5 and gap_after >= spacing * 1.25
+            styled = (
+                size >= body * 1.2
+                or all(l.bold or l.italic for l in group)
+                or (sum(c.isupper() for c in text) > 0.7 * sum(c.isalpha() for c in text) and len(text) < 60)
+                or (first.x0 - left > width * 0.15 and right - group[-1].x1 > width * 0.15)  # centred
+            )
+            kind = "p"
+            if isolated and styled and len(group) <= 2 and len(text) < 90 and not text.endswith((",", ";")):
+                kind = "h2" if size >= body * 1.25 else "h3"
+            out.append((pno, Para(text, kind, top=idx == 0)))
+
+    # Re-join paragraphs split by a page break (footnotes in between are skipped over).
     merged: list[tuple[int, Para]] = []
+    last_body = None  # index in merged of the last body paragraph
     for pno, p in out:
-        if (
-            merged
-            and p.kind == "p"
-            and merged[-1][1].kind == "p"
-            and not merged[-1][1].text.endswith(_SENTENCE_END)
-            and p.text[:1].islower()
-        ):
-            prev_pno, prev = merged[-1]
-            merged[-1] = (prev_pno, Para(_join(prev.text, p.text)))
-        else:
+        if p.kind == "note":
             merged.append((pno, p))
+            continue
+        if (
+            p.kind == "p"
+            and p.top
+            and last_body is not None
+            and merged[last_body][1].kind == "p"
+            and not merged[last_body][1].text.rstrip().endswith(_SENTENCE_END)
+            and (
+                p.text[:1].islower()
+                or p.text[:1] in "(,;:\u2014-'\u2018"
+                # the previous page stopped mid-sentence ("by reference to" / "Marx. ...")
+                or merged[last_body][1].text.rstrip()[-1:].isalnum()
+                or merged[last_body][1].text.rstrip().endswith((",", ";", ":", "\u2014"))
+            )
+        ) or (
+            p.kind == "p" and p.top and last_body is not None and merged[last_body][1].kind == "p"
+            and merged[last_body][1].text.rstrip().endswith("-")
+        ):
+            prev_pno, prev = merged[last_body]
+            merged[last_body] = (prev_pno, Para(_join(prev.text, p.text), top=prev.top))
+            continue
+        merged.append((pno, p))
+        if p.kind != "img":
+            last_body = len(merged) - 1
     return merged
+
+
+def _clean_title(text: str) -> str:
+    text = re.sub(r"\s+", " ", text).strip(" .")
+    # OCR often spaces out letters in titles: "D i d" -> "Did", "I N" -> "IN", "I I I" -> "III".
+    text = re.sub(r"\b(?:[A-Za-z] )+[A-Za-z]\b", lambda m: m.group(0).replace(" ", ""), text)
+    return re.sub(r"\s+([?!:;,])", r"\1", text)
 
 
 def _chapters(doc: pymupdf.Document, paras: list[tuple[int, Para]], title: str) -> list[Chapter]:
     toc = [(lvl, t.strip(), pg) for lvl, t, pg in doc.get_toc() if pg > 0 and t.strip()]
     top = min((lvl for lvl, _, _ in toc), default=1)
     starts = [(pg, t) for lvl, t, pg in toc if lvl == top]
-    chapters: list[Chapter] = []
+    chapters: list[Chapter] = [Chapter(title)]
     if len(starts) >= 2:
         starts.sort()
-        chapters.append(Chapter(title))
         idx = 0
         for pno, p in paras:
             while idx < len(starts) and pno >= starts[idx][0]:
@@ -210,16 +357,37 @@ def _chapters(doc: pymupdf.Document, paras: list[tuple[int, Para]], title: str) 
                 idx += 1
             chapters[-1].paras.append(p)
     else:
-        # No outline: start a chapter at each big heading, else every 15 pages.
-        chapters.append(Chapter(title))
-        last_split = 1
+        # No outline: a heading that opens a page starts a chapter.
+        opening = False
         for pno, p in paras:
-            big = p.kind == "h2" and len(p.text) < 120
-            if (big and chapters[-1].paras) or (pno - last_split >= 15 and p.kind != "p"):
-                chapters.append(Chapter(p.text if big else f"Pages {pno}–"))
-                last_split = pno
+            if p.kind in ("h2", "h3") and (p.top or (opening and p.kind == "h2")) and len(p.text) < 120:
+                if opening:  # consecutive heading lines form one title
+                    chapters[-1].title = _clean_title(chapters[-1].title) + " \u00b7 " + _clean_title(p.text)
+                else:
+                    chapters.append(Chapter(_clean_title(p.text)))
+                    opening = True
+                continue
+            opening = opening and p.kind == "img"
             chapters[-1].paras.append(p)
-    return [c for c in chapters if c.paras]
+        if len(chapters) < 3:  # no usable headings: plain sections
+            flat = [p for c in chapters for p in c.paras]
+            chapters = [Chapter(title)]
+            for i in range(0, len(flat), 120):
+                chapters.append(Chapter(f"Section {i // 120 + 1}", flat[i : i + 120]))
+
+    # A part-title page ("II") with no text of its own merges into the chapter after it.
+    result: list[Chapter] = []
+    pending = ""
+    for c in chapters:
+        title = f"{pending} · {c.title}" if pending else c.title
+        if c.text_len() < 200 and not any(p.kind == "img" for p in c.paras) and c is not chapters[-1]:
+            pending = title if not c.paras or all(p.kind == "note" for p in c.paras) else ""
+            if not pending:
+                result.append(Chapter(title, c.paras))
+            continue
+        pending = ""
+        result.append(Chapter(title, c.paras))
+    return [c for c in result if c.paras]
 
 
 _CSS = """body { margin: 0; padding: 0; color: #000; }
@@ -231,6 +399,8 @@ h2 { font-size: 1.35em; margin: 1.2em 0 0.6em; }
 h3 { font-size: 1.1em; margin: 1em 0 0.4em; }
 div.img { text-align: center; margin: 0.8em 0; page-break-inside: avoid; }
 div.img img { max-width: 100%; height: auto; }
+div.notes { margin-top: 2em; border-top: 1px solid #000; font-size: 0.85em; }
+div.notes p { text-indent: 0; margin: 0.4em 0; text-align: left; }
 """
 
 
@@ -252,7 +422,10 @@ def write_epub(dst: str, title: str, author: str, lang: str, chapters: list[Chap
     for i, ch in enumerate(chapters, start=1):
         parts = [f"<h1>{html.escape(ch.title)}</h1>"]
         first = True
+        notes = [p for p in ch.paras if p.kind == "note"]
         for p in ch.paras:
+            if p.kind == "note":
+                continue
             if p.kind == "img":
                 img_no += 1
                 name = f"images/img{img_no:04d}.jpg"
@@ -269,6 +442,10 @@ def write_epub(dst: str, title: str, author: str, lang: str, chapters: list[Chap
                 report.paragraphs += 1
                 report.text_chars += len(p.text)
                 first = False
+        if notes:
+            parts.append('<div class="notes"><h3>Notes</h3>')
+            parts += [f"<p>{html.escape(n.text)}</p>" for n in notes]
+            parts.append("</div>")
         fname = f"ch{i:03d}.xhtml"
         files[f"OEBPS/{fname}"] = _xhtml(ch.title, "\n".join(parts)).encode()
         manifest.append(f'<item id="ch{i}" href="{fname}" media-type="application/xhtml+xml"/>')

@@ -150,6 +150,10 @@ class TestReflow(Base):
         self.assertIn("<h1>Chapter 2</h1>", text)
         self.assertIn("another page", text)  # hyphenation repaired
         self.assertIn("story goes on", text)
+        # footnote moved out of the running text into a Notes section
+        self.assertIn('<div class="notes">', text)
+        self.assertEqual(text.count("A footnote about the lazy dog."), 1)
+        self.assertLess(text.index("lazy dog while"), text.index("A footnote about"))
 
 
 class TestCli(Base):
