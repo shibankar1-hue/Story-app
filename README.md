@@ -56,7 +56,14 @@ just pictures); use `pdf` for those.
 
 *EPUB: grey/blue text, a dark "tip" box and a transparent diagram, before (left) and after (right).*
 
-## Install (one time)
+## Quick start (no terminal)
+
+1. Install Python from <https://www.python.org/downloads/> (on Windows, tick **"Add Python to PATH"**).
+2. Double-click **Start Kindle Studio (Windows).bat** or **Start Kindle Studio (Mac).command**
+   (on a Mac, the first time: right-click → Open).
+3. Kindle Studio opens in your browser. Drop a book in, pick your Kindle, click Download.
+
+## Install (one time, for the command line)
 
 1. Install Python 3.9+ from <https://www.python.org/downloads/> (on Windows, tick **"Add Python to PATH"**).
 2. Download this repository (green **Code** button → *Download ZIP*) and unzip it.
